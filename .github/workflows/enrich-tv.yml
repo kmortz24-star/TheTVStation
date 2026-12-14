@@ -1,0 +1,44 @@
+name: The TV Station - Enrich TV candidates
+on:
+  workflow_dispatch:
+    inputs:
+      collection_run:
+        description: Successful candidate collection run ID
+        required: true
+        default: '49357292725'
+        type: string
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: tv-candidate-enrichment
+  cancel-in-progress: false
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve candidate inventory
+        uses: actions/download-artifact@v4
+        with:
+          name: tv-candidates
+          path: input
+          run-id: ${{ inputs.collection_run }}
+          github-token: ${{ github.token }}
+      - name: Check scripts
+        run: python -m py_compile collect_tv.py enrich_tv.py
+      - name: Gather detailed metadata
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python enrich_tv.py
+      - name: Save enriched inventory and audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-enriched
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
