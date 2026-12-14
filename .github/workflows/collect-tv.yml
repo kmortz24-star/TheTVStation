@@ -1,0 +1,30 @@
+name: The TV Station - Collect TV candidates
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tv-candidate-collection
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check script syntax
+        run: python -m py_compile collect_tv.py
+      - name: Gather TV candidates
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python collect_tv.py
+      - name: Save candidate inventory and audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-candidates
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
