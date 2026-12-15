@@ -1,0 +1,53 @@
+name: The TV Station - Targeted audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tv-targeted-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify shortlisted shows and unresolved identities
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          from collect_tv import api
+          from enrich_tv import enrich
+          ids = set(map(int, '958,1018,1063,1423,1432,1867,3538,4360,4459,12971,13120,14124,15563,17562,18545,19123,26453,30669,30991,31724,31917,33665,34501,37092,37305,39269,40064,40293,42370,42509,44434,46261,49008,49474,50592,50832,58808,58818,61223,61374,61459,61733,62687,62715,62914,62987,64836,65143,65579,65820,66238,66599,66788,67915,68432,68598,68975,69050,69889,70485,71951,72313,72743,72755,73223,74712,79478,80039,81026,81239,81496,83097,84896,86588,87012,87940,88118,88819,89491,90702,90808,92553,93290,93313,93825,94000,94251,95670,96152,99657,100088,100617,101797,102272,102316,104674,106148,107119,108255,109616,110512,113988,114655,115465,116736,118303,122235,123856,125392,126308,127948,128255,129674,130987,131041,133090,134029,134375,135615,136735,136738,138971,155594,155779,157569,194728,197373,200709,201836,203178,203489,203555,203614,204031,204646,206013,207334,223447,231394,234721,238151,240667,245256,247522,250308,291212,323903'.split(',')))
+          queries = [('Chain Reaction',2021),('Idiotest',2014),('Common Knowledge',2019),('Master Minds',2020),('Catch 21',2008),('Tacoma FD',2019),('Shoresy',2022),('Detroiters',2017),('Loudermilk',2017),('The Other Two',2019),('Crashing',2017),('Bupkis',2023)]
+          def norm(s):
+              return re.sub(r'[^a-z0-9]','',s.lower())
+          searches=[]
+          for title, year in queries:
+              found=api('/search/tv',query=title,language='en-US',include_adult='false').get('results',[])
+              exact=[r for r in found if norm(r.get('name',''))==norm(title) and r.get('first_air_date','')[:4]==str(year)]
+              matches=exact if exact else found[:8]
+              searches.append({'title':title,'expected_year':year,'exact_match_count':len(exact),'candidates':matches})
+              for r in matches:
+                  if r.get('id'): ids.add(int(r['id']))
+          out=Path('output')
+          out.mkdir(exist_ok=True)
+          (out/'targeted-searches.json').write_text(json.dumps(searches,ensure_ascii=False,indent=2))
+          with (out/'targeted-enriched.jsonl').open('w',encoding='utf-8') as f:
+              for i in sorted(ids):
+                  result=enrich({'tmdb_id':str(i),'title':'','sources':'targeted_audit'})
+                  f.write(json.dumps(result,ensure_ascii=False)+'\n')
+          print(f'Audited {len(ids)} distinct IDs; no rankings or catalogs changed.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-targeted-audit
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
