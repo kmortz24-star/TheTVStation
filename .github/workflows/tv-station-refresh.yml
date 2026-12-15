@@ -82,6 +82,30 @@ jobs:
            assert select_trending(fixtures)[0]==['999999993','999999994']""")
           p.write_text(s)
           PY
+      - name: Demote Ben 10 franchise in permanent Animated ranks
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          p=Path('release/baseline.json')
+          b=json.loads(p.read_text())
+          a=b['rows']['Animated']
+          ids=['4686','6040','31109']
+          assert all(i in a and b['metadata'][i]['title'].startswith('Ben 10') for i in ids)
+          rest=[i for i in a if i not in ids]
+          new=rest[:199]+ids+rest[199:]
+          assert len(new)==len(a) and set(new)==set(a)
+          b['rows']['Animated']=new
+          p.write_text(json.dumps(b,ensure_ascii=False,separators=(',',':')))
+          PY
+      - name: Verify Ben 10 is absent from Daily Shuffle
+        run: |
+          PYTHONPATH=release python - <<'PY'
+          import refresh_tv as r, datetime as dt
+          ids={'4686','6040','31109'}
+          assert not (ids & set(r.eligible('Animated')))
+          assert all(not (ids & set(r.shuffle(dt.date(2026,12,14)+dt.timedelta(days=d))[0])) for d in range(90))
+          PY
       - name: Validate catalog baseline and publisher
         run: python release/refresh_tv.py --self-test
       - name: Refresh and build all 14 TV catalogs
