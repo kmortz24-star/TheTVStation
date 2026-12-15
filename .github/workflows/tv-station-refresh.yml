@@ -58,6 +58,30 @@ jobs:
         run: |
           mkdir -p release
           unzip -q TV-Station-Release-v1.zip -d release
+      - name: Exclude anime from New & Trending only
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('release/refresh_tv.py')
+          s=p.read_text()
+          def replace(old,new):
+              global s
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          replace('def select_trending(details):', """def is_anime(i,m):
+           tags=set(m.get('genre_ids',[]))
+           return i in FIXED['Anime Essentials'] or (16 in tags and (m.get('original_language')=='ja' or 'JP' in (m.get('origin_country') or [])))
+
+          def select_trending(details):""")
+          replace("  if imdb in seen or (imdb in base_imdb", "  if is_anime(i,m):continue\n  if imdb in seen or (imdb in base_imdb")
+          replace("'original_language':lang,'poster_path'", "'original_language':lang,'origin_country':d.get('origin_country') or summary.get('origin_country') or [],'poster_path'")
+          replace(' assert list(rows)==LAYOUT', ' assert not any(is_anime(i,m[i]) for i in trending)\n assert list(rows)==LAYOUT')
+          replace('def self_test():', """def self_test():
+           anime_id=FIXED['Anime Essentials'][0]
+           fixtures={anime_id:(100,META[anime_id],'known anime'), '999999991':(99,{'imdb_id':'tt999999991','genre_ids':[16],'original_language':'ja'},'new anime'), '999999992':(98,{'imdb_id':'tt999999992','genre_ids':[16],'original_language':'en','origin_country':['JP']},'coproduction'), '999999993':(97,{'imdb_id':'tt999999993','genre_ids':[16],'original_language':'en','origin_country':['US']},'western animation'), '999999994':(96,{'imdb_id':'tt999999994','genre_ids':[18],'original_language':'ja','origin_country':['JP']},'live action')}
+           assert select_trending(fixtures)[0]==['999999993','999999994']""")
+          p.write_text(s)
+          PY
       - name: Validate catalog baseline and publisher
         run: python release/refresh_tv.py --self-test
       - name: Refresh and build all 14 TV catalogs
