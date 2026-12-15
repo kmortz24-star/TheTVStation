@@ -87,16 +87,34 @@ def main():
     for ident, name in GENRES.items():
         discover(f"genre:{name}",20,sort_by="vote_count.desc",with_original_language="en",
                  with_genres=ident, **{"vote_count.gte":10,"first_air_date.lte":today.isoformat()})
-    # Current streaming and recent premieres, including potential non-English standouts.
-    providers = api("/watch/providers/tv",watch_region="US",language="en-US").get("results",[])
-    preferred = ("Netflix","Hulu","Max","HBO Max","Amazon Prime Video","Disney Plus","Apple TV",
-                 "Paramount Plus","Peacock","Starz","AMC+","Discovery+","BritBox","Tubi",
-                 "The Roku Channel","Pluto TV","Plex","MGM+","Shudder","Kanopy","Hoopla")
-    selected = [p for p in providers if p.get("provider_name","") in preferred]
-    for p in selected:
-        discover("provider:"+p["provider_name"],12,sort_by="vote_count.desc",
-                 watch_region="US",with_watch_providers=p["provider_id"],with_watch_monetization_types="flatrate|free|ads",
-                 **{"vote_count.gte":10,"first_air_date.lte":today.isoformat()})
+    # Unrestricted supplemental discovery. No watch-provider eligibility filters.
+    # Genre-by-era partitions avoid the high-vote shows crowding out classics.
+    selected = []
+    for start in range(1950,today.year+1,10):
+        end = min(start+9,today.year)
+        for ident,name in GENRES.items():
+            discover(f"unrestricted:genre:{name}:{start}-{end}",12,
+                     sort_by="vote_count.desc",with_original_language="en",
+                     with_genres=ident, **{"vote_count.gte":5,
+                     "first_air_date.gte":f"{start}-01-01",
+                     "first_air_date.lte":min(today,dt.date(end,12,31)).isoformat()})
+    # Global recognition and high-rated series without language/provider restrictions.
+    for start in range(1950,today.year+1,10):
+        end = min(start+9,today.year)
+        dates = {"first_air_date.gte":f"{start}-01-01",
+                 "first_air_date.lte":min(today,dt.date(end,12,31)).isoformat()}
+        discover(f"global:popular:{start}-{end}",15,sort_by="vote_count.desc",
+                 **{"vote_count.gte":15,**dates})
+        discover(f"global:quality:{start}-{end}",10,sort_by="vote_average.desc",
+                 **{"vote_count.gte":40,**dates})
+        discover(f"anime:{start}-{end}",12,sort_by="vote_count.desc",
+                 with_original_language="ja",with_genres=16,
+                 **{"vote_count.gte":8,**dates})
+    # Long-running formats that are not covered by the original genre loop.
+    for ident,name in [(10767,"Talk"),(10763,"News"),(37,"Western"),(10766,"Soap")]:
+        discover(f"unrestricted:genre:{name}",10,sort_by="vote_count.desc",
+                 with_original_language="en",with_genres=ident,
+                 **{"vote_count.gte":5,"first_air_date.lte":today.isoformat()})
     discover("recent:popular",25,sort_by="popularity.desc",
              **{"first_air_date.gte":f"{today.year-2}-01-01","first_air_date.lte":today.isoformat()})
     unmatched = []
@@ -121,7 +139,7 @@ def main():
     summary = {"date":today.isoformat(),"unique_candidates":len(rows),"requests":requests,
                "languages":dict(Counter(r.get("original_language","") for r in rows.values())),
                "providers":selected,"unmatched_seeds":unmatched,"discovery_queries":audit,
-               "notes":"Candidate pool only, not final eligibility or rankings. Provider hits are discovery evidence, not complete availability. IMDb IDs and detailed metadata are deferred to stage 2."}
+               "notes":"Unrestricted candidate pool, not final eligibility or rankings. No provider filter is used. Merge with the previous inventory by TMDB ID before reviewing additions. IMDb IDs and detailed metadata are deferred to stage 2."}
     (OUT/"summary.json").write_text(json.dumps(summary,indent=2,ensure_ascii=False),encoding="utf-8")
     if not rows: raise RuntimeError("No candidates collected")
     print(f"Collected {len(rows)} unique candidates; {len(unmatched)} seeds need review.",flush=True)
