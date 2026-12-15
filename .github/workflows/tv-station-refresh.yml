@@ -106,18 +106,18 @@ jobs:
           assert not (ids & set(r.eligible('Animated')))
           assert all(not (ids & set(r.shuffle(dt.date(2026,12,14)+dt.timedelta(days=d))[0])) for d in range(90))
           PY
-      - name: Place Reality & Competition last
+      - name: Place Anime Essentials last
         run: |
           python - <<'PY'
           from pathlib import Path
           import json
           p=Path('release/baseline.json')
           b=json.loads(p.read_text())
-          k='Reality & Competition'
+          k='Anime Essentials'
           b['layout'].remove(k)
           b['layout'].append(k)
           b['rows'][k]=b['rows'].pop(k)
-          assert b['layout'][-3:]==['Limited Series','Anime Essentials',k]
+          assert b['layout'][-3:]==['Limited Series','Reality & Competition',k]
           p.write_text(json.dumps(b,ensure_ascii=False,separators=(',',':')))
           PY
       - name: Validate catalog baseline and publisher
