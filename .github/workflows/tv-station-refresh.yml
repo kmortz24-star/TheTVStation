@@ -1,0 +1,81 @@
+name: The TV Station - Daily refresh and publish
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 6 * * *'
+    - cron: '37 7 * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: tv-station-pages
+  cancel-in-progress: false
+
+jobs:
+  eastern-clock:
+    runs-on: ubuntu-latest
+    outputs:
+      run_refresh: ${{ steps.clock.outputs.run_refresh }}
+    steps:
+      - name: Select 2:37 AM Eastern, including spring-forward fallback
+        id: clock
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          python - <<'PY'
+          import datetime as dt, os
+          from zoneinfo import ZoneInfo
+          et=ZoneInfo('America/New_York')
+          today=dt.datetime.now(et).date()
+          target=dt.datetime.combine(today,dt.time(2,37),et)
+          if target.astimezone(dt.timezone.utc).astimezone(et).hour != 2:
+              target=dt.datetime.combine(today,dt.time(1,37),et)
+          expected=f"37 {target.astimezone(dt.timezone.utc).hour} * * *"
+          run=os.environ['EVENT_NAME']=='workflow_dispatch' or os.environ['SCHEDULE']==expected
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('run_refresh='+str(run).lower()+'\n')
+          print('Expected cron:',expected,'run:',run)
+          PY
+  publish:
+    needs: eastern-clock
+    if: needs.eastern-clock.outputs.run_refresh == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract approved release
+        run: |
+          mkdir -p release
+          unzip -q TV-Station-Release-v1.zip -d release
+      - name: Validate catalog baseline and publisher
+        run: python release/refresh_tv.py --self-test
+      - name: Refresh and build all 14 TV catalogs
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: python release/refresh_tv.py --output site
+      - name: Preserve build audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-station-build-report
+          path: site/build-report.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy validated catalogs
+        id: deployment
+        uses: actions/deploy-pages@v4
